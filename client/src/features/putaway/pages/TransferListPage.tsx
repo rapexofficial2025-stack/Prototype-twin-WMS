@@ -1,4 +1,6 @@
 import { Card } from '@/components/ui/card'
+import { Link } from 'react-router-dom'
+import { MoveRight } from 'lucide-react'
 import { transferDocs } from '@/features/putaway/services/transfer.mock'
 import type { DocStatus } from '@/features/putaway/types'
 
@@ -16,7 +18,8 @@ export function TransferListPage() {
         <h1 className="page-title">Stock Transfer</h1>
         <p className="mt-2 text-sm text-slate-400">Internal warehouse movement between locations.</p>
       </div>
-      <div className="mt-7 space-y-4">
+      <div className="mt-5 flex justify-end"><Link to="/putaway/relocation" className="flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-600"><MoveRight className="size-4" />Relocate pallets</Link></div>
+      <div className="mt-4 space-y-4">
         {transferDocs.map((doc) => (
           <Card key={doc.id} className="p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">

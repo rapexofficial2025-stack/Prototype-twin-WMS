@@ -4,6 +4,52 @@
 @layer base { * { @apply border-slate-700; } body { @apply m-0 bg-slate-950 font-sans text-slate-100 antialiased; } button { @apply cursor-pointer; } }
 @layer components { .page-title { @apply mt-1 text-2xl font-semibold tracking-tight text-slate-50; } .eyebrow { @apply text-xs font-semibold uppercase tracking-[0.16em] text-sky-400; } .icon-button { @apply grid size-10 place-items-center rounded-lg text-slate-500 transition-colors hover:bg-slate-700 hover:text-white; } .control-button { @apply rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-medium text-slate-100 outline-none hover:bg-slate-800 focus:border-sky-400; } .input { @apply w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-400; } }
 
+@layer components { .column-header { @apply bg-slate-700 text-left text-xs uppercase tracking-wide text-slate-200; } .field-input { @apply rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-400; } }
+
+@layer components {
+  .theme-boolean-switch { @apply relative flex h-8 w-14 items-center justify-between rounded-full px-2 text-slate-500 transition-colors; }
+  .theme-boolean-switch-dark { @apply border border-slate-700 bg-slate-900 text-sky-300; }
+  .theme-boolean-switch-light { @apply border border-slate-300 bg-slate-100 text-slate-500; }
+  .theme-boolean-thumb { @apply absolute left-1 size-6 rounded-full bg-white shadow-sm transition-transform duration-200; }
+  .theme-boolean-switch-dark .theme-boolean-thumb { transform: translateX(24px); background: #0ea5e9; }
+  .theme-boolean-switch-light .theme-boolean-thumb { transform: translateX(0); }
+}
+
+[data-theme='light'] { background: #eef3f9; color: #1e293b; }
+[data-theme='light'] .bg-slate-950 { background-color: #eef3f9 !important; }
+[data-theme='light'] .bg-slate-900 { background-color: #ffffff !important; }
+[data-theme='light'] .bg-slate-800 { background-color: #f8fafc !important; }
+[data-theme='light'] .bg-slate-700 { background-color: #e2e8f0 !important; }
+[data-theme='light'] .border-slate-800, [data-theme='light'] .border-slate-700, [data-theme='light'] .border-slate-600 { border-color: #d7e0ea !important; }
+[data-theme='light'] .text-slate-100, [data-theme='light'] .text-slate-200 { color: #1e293b !important; }
+[data-theme='light'] .text-slate-300, [data-theme='light'] .text-slate-400, [data-theme='light'] .text-slate-500 { color: #64748b !important; }
+[data-theme='light'] .hover\:bg-slate-800:hover, [data-theme='light'] .hover\:bg-slate-700:hover { background-color: #e8eff7 !important; }
+
+/* Light enterprise workspace: a white canvas with soft, raised work surfaces. */
+[data-theme='light'] .app-main, [data-theme='light'] .app-content { background: #ffffff; }
+[data-theme='light'] .app-topbar { background: rgba(255,255,255,.96) !important; border-color: #e2e8f0 !important; box-shadow: 0 5px 18px rgba(71,85,105,.10); }
+[data-theme='light'] .app-sidebar { background: #f7f9fd !important; border-right: 1px solid #e1e7f0; box-shadow: 8px 0 22px rgba(100,116,139,.11); color: #64748b !important; }
+[data-theme='light'] .app-sidebar-brand, [data-theme='light'] .app-sidebar-footer { border-color: #e1e7f0 !important; }
+[data-theme='light'] .app-sidebar-brand .text-white { color: #1e293b !important; }
+[data-theme='light'] .app-nav-link { color: #64748b !important; }
+[data-theme='light'] .app-nav-link:hover { background: #ffffff !important; color: #334155 !important; box-shadow: 0 3px 9px rgba(100,116,139,.10); transform: translateY(-1px) scale(1.01); }
+[data-theme='light'] .app-nav-link[aria-current='page'] { background: #f4efff !important; border: 1px solid #c4b5fd; color: #7c3aed !important; box-shadow: 0 4px 12px rgba(124,58,237,.16); }
+[data-theme='light'] .app-card, [data-theme='light'] .bg-slate-800 { background: #ffffff !important; border-color: #dbe3ee !important; box-shadow: 0 7px 18px rgba(100,116,139,.12), -3px -3px 9px rgba(255,255,255,.9); }
+[data-theme='light'] .bg-slate-900 { background: #f8fafc !important; }
+[data-theme='light'] .bg-slate-950 { background: #ffffff !important; }
+[data-theme='light'] .page-title, [data-theme='light'] .text-slate-50, [data-theme='light'] .text-slate-100 { color: #334155 !important; }
+[data-theme='light'] .text-slate-200, [data-theme='light'] .text-slate-300 { color: #475569 !important; }
+[data-theme='light'] .text-slate-400, [data-theme='light'] .text-slate-500 { color: #64748b !important; }
+[data-theme='light'] .app-topbar-search, [data-theme='light'] .input, [data-theme='light'] .field-input { background: #ffffff !important; border-color: #d8e0ea !important; color: #334155 !important; box-shadow: inset 2px 2px 5px rgba(148,163,184,.12), inset -2px -2px 5px rgba(255,255,255,.94); }
+[data-theme='light'] .app-topbar-search:focus, [data-theme='light'] .input:focus, [data-theme='light'] .field-input:focus { border-color: #8b5cf6 !important; box-shadow: 0 0 0 3px rgba(139,92,246,.12), inset 2px 2px 5px rgba(148,163,184,.08) !important; }
+[data-theme='light'] .app-topbar-action, [data-theme='light'] .icon-button, [data-theme='light'] .control-button, [data-theme='light'] button:not(.theme-boolean-switch) { transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease, border-color 160ms ease; }
+[data-theme='light'] .app-topbar-action, [data-theme='light'] .icon-button, [data-theme='light'] .control-button { background: #ffffff !important; border-color: #dbe3ee !important; box-shadow: 3px 3px 8px rgba(100,116,139,.12), -2px -2px 7px rgba(255,255,255,.94); }
+[data-theme='light'] button:not(:disabled):hover, [data-theme='light'] a.app-nav-link:hover { transform: translateY(-1px) scale(1.018); }
+[data-theme='light'] button:not(:disabled):active, [data-theme='light'] a.app-nav-link:active { transform: translateY(0) scale(.99); }
+[data-theme='light'] .app-profile-control { border-color: #e1e7f0 !important; }
+[data-theme='light'] .app-profile-control > button:hover { background: #f2f5fa !important; }
+[data-theme='light'] .column-header { background: #e9edf5 !important; color: #475569 !important; }
+
 @layer components {
   .login-screen { @apply relative flex min-h-screen items-center justify-end overflow-hidden bg-center bg-no-repeat px-5 py-8 sm:px-10 lg:px-16; background-image: url('/branding/warehouse-aerial.jpg'); background-size: 100% 100%; touch-action: none; overscroll-behavior: none; }
   .login-overlay { @apply pointer-events-none absolute inset-0 bg-blue-950/10; }

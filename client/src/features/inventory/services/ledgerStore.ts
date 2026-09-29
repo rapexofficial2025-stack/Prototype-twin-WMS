@@ -36,9 +36,9 @@ export function deriveTags(list: LedgerEntry[]): TagSnapshot[] {
     const current = byTag.get(entry.tagNo)
     const quantity = (current?.quantity ?? 0) + entry.quantity
     byTag.set(entry.tagNo, {
-      tagNo: entry.tagNo, itemName: entry.itemDescription, batch: entry.batch, location: entry.location,
-      customerName: entry.customerName, quantity, avgWeight: entry.avgWeight,
-      productionDate: entry.productionDate, expirationDate: entry.expirationDate,
+      tagNo: entry.tagNo, itemName: current?.itemName ?? entry.itemDescription, batch: current?.batch ?? entry.batch, location: current?.location ?? entry.location,
+      customerName: current?.customerName ?? entry.customerName, quantity, avgWeight: current?.avgWeight ?? entry.avgWeight,
+      productionDate: current?.productionDate ?? entry.productionDate, expirationDate: current?.expirationDate ?? entry.expirationDate,
     })
   }
   return Array.from(byTag.values())
@@ -83,5 +83,14 @@ export function correctTag(tag: TagSnapshot, changes: { quantity?: number; locat
     location: changes.location ?? tag.location, itemDescription: tag.itemName, quantity: delta, packing: 'Box',
     avgWeight: tag.avgWeight, weight: delta * tag.avgWeight, productionDate: tag.productionDate,
     expirationDate: tag.expirationDate, customerName: tag.customerName,
+  })
+}
+
+export function relocateTag(tag: TagSnapshot, newLocation: string) {
+  if (tag.location === newLocation) return
+  append({
+    documentNo: `TRF-${Date.now().toString().slice(-6)}`, type: 'transfer', batch: tag.batch, tagNo: tag.tagNo,
+    location: newLocation, itemDescription: tag.itemName, quantity: 0, packing: 'Box', avgWeight: tag.avgWeight,
+    weight: 0, productionDate: tag.productionDate, expirationDate: tag.expirationDate, customerName: tag.customerName,
   })
 }

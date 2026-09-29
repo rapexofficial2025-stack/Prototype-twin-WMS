@@ -2,6 +2,7 @@ node_modules/
 dist/
 .env
 *.local
+.migration/
 
 # Python / Django backend
 backend/.venv/
