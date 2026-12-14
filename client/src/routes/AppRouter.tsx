@@ -1,11 +1,11 @@
 import { lazy, Suspense } from 'react'
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { EnterpriseLayout } from '@/layouts/EnterpriseLayout'
 import { DashboardPage } from '@/features/dashboard'
 import { RoomDetailPage, WarehousePage } from '@/features/warehouse'
 import { ReceivingListPage, AddStockPage } from '@/features/receiving'
-import { OutboundListPage, WithdrawalPage, WithdrawStockPage } from '@/features/outbound'
-import { RelocationPage, TransferListPage } from '@/features/putaway'
+import { OutboundListPage, WithdrawStockPage } from '@/features/outbound'
+import { TransferListPage } from '@/features/putaway'
 import { StockLedgerPage, StockAdjustmentPage, PalletEditPage } from '@/features/inventory'
 import { StockAgeingPage } from '@/features/reports'
 import { SettingsPage } from '@/features/settings'
@@ -15,9 +15,17 @@ const LoginPage = lazy(async () => ({ default: (await import('@/pages/LoginPage'
 
 const placeholders = ['qrcenter', 'users']
 
+// Demo gate: shows the login screen first. It is not real security. The
+// "signed in" flag is just set when the visitor presses Sign in.
+function RequireLogin() {
+  const signedIn = localStorage.getItem('frost-wms-auth') === 'true' || sessionStorage.getItem('frost-wms-auth') === 'true'
+  return signedIn ? <Outlet /> : <Navigate to="/login" replace />
+}
+
 export function AppRouter() {
   return <HashRouter><Routes>
     <Route path="login" element={<Suspense fallback={null}><LoginPage /></Suspense>} />
+    <Route element={<RequireLogin />}>
     <Route element={<EnterpriseLayout />}>
       <Route index element={<DashboardPage />} />
       <Route path="warehouse" element={<WarehousePage />} />
@@ -28,15 +36,14 @@ export function AppRouter() {
       <Route path="receiving/add" element={<AddStockPage />} />
       <Route path="outbound" element={<OutboundListPage />} />
       <Route path="outbound/new" element={<WithdrawStockPage />} />
-      <Route path="withdrawal" element={<WithdrawalPage />} />
       <Route path="putaway" element={<TransferListPage />} />
-      <Route path="putaway/relocation" element={<RelocationPage />} />
       <Route path="inventory" element={<StockLedgerPage />} />
       <Route path="inventory/adjustment" element={<StockAdjustmentPage />} />
       <Route path="inventory/pallet/:tagNo" element={<PalletEditPage />} />
       <Route path="reports" element={<StockAgeingPage />} />
       <Route path="settings" element={<SettingsPage />} />
       {placeholders.map((feature) => <Route key={feature} path={feature} element={<FeaturePlaceholderPage feature={feature} />} />)}
+    </Route>
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></HashRouter>

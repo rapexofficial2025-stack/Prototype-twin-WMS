@@ -1,21 +1,155 @@
-import { BellRing, CheckCircle2, CircleAlert, Clock3, Dock, Truck } from 'lucide-react'
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Cog, Forklift, Snowflake, Thermometer, Truck, Warehouse as WarehouseIcon } from 'lucide-react'
+import { coldRooms } from '@/features/dashboard/services/dashboard.mock'
+import { ColdRoomCard } from '@/features/dashboard/components/ColdRoomCard'
+import { warehouseZones } from '@/features/warehouse/services/zones.mock'
+import { mockAssets } from '@/features/warehouse/services/assets.mock'
+import { fetchAssets, fetchMachineRoom, fetchWarehouseAreas, fetchWarehouseSummary, isBackendConfigured } from '@/features/warehouse/services/module.api'
+import { ZoneAreaCard } from '@/features/warehouse/components/ZoneAreaCard'
+import { AssetCard } from '@/features/warehouse/components/AssetCard'
+import { MachineRoomPanel } from '@/features/warehouse/components/MachineRoomPanel'
+import { SectionCard, type SectionStat } from '@/features/warehouse/components/SectionCard'
+import { apiAreaToZoneArea } from '@/features/warehouse/utils/mapArea'
+import { canAccessMachineRoom } from '@/lib/currentUser'
+import type { ZoneArea, ZoneKind } from '@/features/warehouse/types/zones'
 
-type DockStatus = 'Available' | 'Waiting' | 'Docked' | 'Loading' | 'Completed'
-type DockInfo = { id: number; status: DockStatus; truck?: string; customer?: string; checker?: string; startedAt?: string; estimatedPallets?: number; completedPallets?: number; waitMinutes?: number }
-const docks: DockInfo[] = [
-  { id: 1, status: 'Loading', truck: 'TRK 1234', customer: 'Arctic Foods Corporation', checker: 'Kristine Lune', startedAt: '08:15', estimatedPallets: 28, completedPallets: 1 },
-  { id: 2, status: 'Waiting', truck: 'TRK 8921', customer: 'Northbay Trading', waitMinutes: 20 },
-  { id: 3, status: 'Available' }, { id: 4, status: 'Docked', truck: 'TRK 4018', customer: 'Pacific Frozen Goods', checker: 'Miguel Santos', startedAt: '08:28', estimatedPallets: 14, completedPallets: 0 },
-  { id: 5, status: 'Available' }, { id: 6, status: 'Completed', truck: 'TRK 7710', customer: 'Arctic Foods Corporation', checker: 'Janelle Cruz', completedPallets: 16, estimatedPallets: 16 },
-  { id: 7, status: 'Available' }, { id: 8, status: 'Available' }, { id: 9, status: 'Available' }, { id: 10, status: 'Available' },
+type SectionKind = 'cold-storage' | 'dry-warehouse' | 'chiller-room' | 'machine-room' | 'assets' | 'loading-area'
+
+const zoneAreasOf = (kind: ZoneKind) => warehouseZones.find((z) => z.kind === kind)!.areas
+
+const capacityOf = (areas: ZoneArea[]) => areas.reduce((sum, a) => sum + a.occupiedLocations + a.availableLocations, 0)
+const occupiedOf = (areas: ZoneArea[]) => areas.reduce((sum, a) => sum + a.occupiedLocations, 0)
+const pct = (occupied: number, capacity: number) => (capacity ? Math.round((occupied / capacity) * 100) : 0)
+
+const sections: { kind: SectionKind; label: string; icon: typeof Snowflake; description: string }[] = [
+  { kind: 'cold-storage', label: 'Cold Storage', icon: Snowflake, description: 'Chilled rooms, blast freezers, and anterooms. Select a Cold Room to open its digital twin.' },
+  { kind: 'dry-warehouse', label: 'Dry Warehouse', icon: WarehouseIcon, description: 'Ambient storage for non-perishable and packaging inventory.' },
+  { kind: 'chiller-room', label: 'Chiller Room', icon: Thermometer, description: 'Chilled (above-freezing) storage for temperature-sensitive inventory.' },
+  { kind: 'machine-room', label: 'Machine Room', icon: Cog, description: 'Refrigeration, electrical, and generator equipment — management and authorized maintenance only.' },
+  { kind: 'assets', label: 'Assets', icon: Forklift, description: 'Forklifts, stackers, pallets, and other warehouse equipment.' },
+  { kind: 'loading-area', label: 'Loading Area', icon: Truck, description: 'Inbound and outbound truck bays for receiving and dispatch.' },
 ]
-const statusStyle: Record<DockStatus, string> = { Available: 'border-slate-700 bg-slate-900 text-slate-300', Waiting: 'border-amber-500/70 bg-amber-950/40 text-amber-200', Docked: 'border-blue-500/70 bg-blue-950/40 text-blue-200', Loading: 'border-emerald-500/70 bg-emerald-950/40 text-emerald-200', Completed: 'border-slate-600 bg-slate-900 text-slate-400' }
 
 export function WarehousePage() {
-  const [selectedId, setSelectedId] = useState(1); const [pinged, setPinged] = useState(false)
-  const selected = docks.find((dock) => dock.id === selectedId)!
-  return <section className="mx-auto max-w-[1800px]"><div className="flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">WMS Warehouse</p><h1 className="page-title text-white">Loading Dock Control</h1><p className="mt-2 text-sm text-slate-400">Live dock activity, checker assignment, and withdrawal progress.</p></div><div className="rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-300"><span className="font-semibold text-white">10 docks</span><span className="mx-2 text-slate-600">·</span>1 loading<span className="mx-2 text-slate-600">·</span>1 waiting</div></div><div className="mt-7 grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]"><section className="rounded-xl border border-slate-800 bg-slate-950 p-5 shadow-sm"><div className="flex items-center justify-between"><div><h2 className="text-sm font-semibold uppercase tracking-wide text-white">Warehouse Dock Map</h2><p className="mt-1 text-sm text-slate-400">Select a dock to inspect its current operation.</p></div><Dock className="size-5 text-blue-400" /></div><div className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-5">{docks.map((dock) => <button key={dock.id} onClick={() => { setSelectedId(dock.id); setPinged(false) }} className={`relative min-h-40 rounded-xl border p-4 text-left transition hover:-translate-y-0.5 ${statusStyle[dock.status]} ${selectedId === dock.id ? 'ring-2 ring-blue-500 ring-offset-2 ring-offset-slate-950' : ''}`}><span className="text-xs font-semibold uppercase tracking-wider opacity-80">Loading Dock</span><p className="mt-1 text-3xl font-semibold">{String(dock.id).padStart(2, '0')}</p><div className="mt-5 flex items-center gap-2 text-xs font-medium"><span className={`size-2 rounded-full ${dock.status === 'Waiting' ? 'bg-amber-400' : dock.status === 'Loading' ? 'bg-emerald-400' : dock.status === 'Docked' ? 'bg-blue-400' : 'bg-slate-500'}`} />{dock.status}</div>{dock.truck && <p className="mt-2 truncate text-xs opacity-80">{dock.truck}</p>}{dock.waitMinutes && <p className="mt-1 text-xs font-semibold text-amber-300">Waiting {dock.waitMinutes} min</p>}</button>)}</div></section><DockDetail dock={selected} pinged={pinged} onPing={() => setPinged(true)} /></div></section>
+  const [active, setActive] = useState<SectionKind>('cold-storage')
+  const section = sections.find((s) => s.kind === active)!
+
+  const summaryQuery = useQuery({ queryKey: ['warehouse-summary'], queryFn: fetchWarehouseSummary, enabled: isBackendConfigured, staleTime: 30_000 })
+
+  const coldAreasQuery = useQuery({ queryKey: ['warehouse-areas', 'cold_storage'], queryFn: () => fetchWarehouseAreas('cold_storage'), enabled: isBackendConfigured && active === 'cold-storage', staleTime: 30_000 })
+  const blastAreasQuery = useQuery({ queryKey: ['warehouse-areas', 'blast_freezer'], queryFn: () => fetchWarehouseAreas('blast_freezer'), enabled: isBackendConfigured && active === 'cold-storage', staleTime: 30_000 })
+  const anteAreasQuery = useQuery({ queryKey: ['warehouse-areas', 'anteroom'], queryFn: () => fetchWarehouseAreas('anteroom'), enabled: isBackendConfigured && active === 'cold-storage', staleTime: 30_000 })
+  const dryAreasQuery = useQuery({ queryKey: ['warehouse-areas', 'dry_warehouse'], queryFn: () => fetchWarehouseAreas('dry_warehouse'), enabled: isBackendConfigured && active === 'dry-warehouse', staleTime: 30_000 })
+  const chillerAreasQuery = useQuery({ queryKey: ['warehouse-areas', 'chiller_room'], queryFn: () => fetchWarehouseAreas('chiller_room'), enabled: isBackendConfigured && active === 'chiller-room', staleTime: 30_000 })
+  const assetsQuery = useQuery({ queryKey: ['warehouse-assets'], queryFn: () => fetchAssets(), enabled: isBackendConfigured && active === 'assets', staleTime: 30_000 })
+  const machineRoomQuery = useQuery({ queryKey: ['warehouse-machine-room'], queryFn: fetchMachineRoom, enabled: isBackendConfigured && active === 'machine-room' && canAccessMachineRoom(), staleTime: 30_000 })
+
+  // Live API rows win when a backend is configured; otherwise fall back to
+  // the mock zone data the Warehouse tab already shipped with.
+  const dryAreas = dryAreasQuery.data?.map(apiAreaToZoneArea) ?? zoneAreasOf('dry-warehouse')
+  const chillerAreas = chillerAreasQuery.data?.map(apiAreaToZoneArea) ?? zoneAreasOf('chiller-room')
+  const blastAreas = blastAreasQuery.data?.map(apiAreaToZoneArea) ?? zoneAreasOf('blast-freezer')
+  const anteAreas = anteAreasQuery.data?.map(apiAreaToZoneArea) ?? zoneAreasOf('anteroom')
+  const loadingAreas = zoneAreasOf('loading-dock')
+  const coldAreas = coldAreasQuery.data?.map(apiAreaToZoneArea)
+
+  const coldStorageStat: SectionStat[] = summaryQuery.data
+    ? [{ label: 'Rooms', value: String(summaryQuery.data.coldStorage.count) }, { label: 'Capacity', value: String(summaryQuery.data.coldStorage.capacity) }, { label: 'Utilization', value: `${summaryQuery.data.coldStorage.utilizationPct}%` }]
+    : [{ label: 'Rooms', value: String(coldRooms.length + blastAreas.length + anteAreas.length) }, { label: 'Capacity', value: String(coldRooms.reduce((s, r) => s + r.occupiedLocations + r.availableLocations, 0) + capacityOf(blastAreas) + capacityOf(anteAreas)) }, { label: 'Utilization', value: `${Math.round(coldRooms.reduce((s, r) => s + r.occupancy, 0) / coldRooms.length)}%` }]
+
+  const dryStat: SectionStat[] = summaryQuery.data
+    ? [{ label: 'Areas', value: String(summaryQuery.data.dryWarehouse.count) }, { label: 'Capacity', value: String(summaryQuery.data.dryWarehouse.capacity) }, { label: 'Utilization', value: `${summaryQuery.data.dryWarehouse.utilizationPct}%` }]
+    : [{ label: 'Areas', value: String(dryAreas.length) }, { label: 'Capacity', value: String(capacityOf(dryAreas)) }, { label: 'Utilization', value: `${pct(occupiedOf(dryAreas), capacityOf(dryAreas))}%` }]
+
+  const chillerStat: SectionStat[] = summaryQuery.data
+    ? [{ label: 'Rooms', value: String(summaryQuery.data.chillerRoom.count) }, { label: 'Capacity', value: String(summaryQuery.data.chillerRoom.capacity) }, { label: 'Utilization', value: `${summaryQuery.data.chillerRoom.utilizationPct}%` }]
+    : [{ label: 'Rooms', value: String(chillerAreas.length) }, { label: 'Capacity', value: String(capacityOf(chillerAreas)) }, { label: 'Utilization', value: `${pct(occupiedOf(chillerAreas), capacityOf(chillerAreas))}%` }]
+
+  const loadingStat: SectionStat[] = summaryQuery.data
+    ? [{ label: 'Docks', value: String(summaryQuery.data.loadingArea.docks) }, { label: 'Available', value: String(summaryQuery.data.loadingArea.available) }, { label: 'Active', value: String(summaryQuery.data.loadingArea.active) }]
+    : [{ label: 'Docks', value: String(loadingAreas.length) }, { label: 'Available', value: String(loadingAreas.filter((a) => a.status === 'available').length) }, { label: 'Active', value: String(loadingAreas.filter((a) => a.status === 'active').length) }]
+
+  const assetsStat: SectionStat[] = summaryQuery.data
+    ? [{ label: 'Assets', value: String(summaryQuery.data.assets) }]
+    : [{ label: 'Assets', value: String(mockAssets.length) }, { label: 'In Use', value: String(mockAssets.filter((a) => a.status === 'in_use').length) }, { label: 'Available', value: String(mockAssets.filter((a) => a.status === 'available').length) }]
+
+  const machineStat: SectionStat[] = [{ label: 'Access', value: canAccessMachineRoom() ? 'Granted' : 'Restricted' }, { label: 'Categories', value: '7' }]
+
+  const statsByKind: Record<SectionKind, SectionStat[]> = {
+    'cold-storage': coldStorageStat,
+    'dry-warehouse': dryStat,
+    'chiller-room': chillerStat,
+    'machine-room': machineStat,
+    assets: assetsStat,
+    'loading-area': loadingStat,
+  }
+
+  return (
+    <section>
+      <div>
+        <p className="eyebrow">FROST WMS</p>
+        <h1 className="page-title">Warehouse</h1>
+        <p className="mt-2 text-sm text-slate-400">{section.description}</p>
+      </div>
+
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {sections.map((s) => (
+          <SectionCard key={s.kind} icon={s.icon} label={s.label} active={active === s.kind} restricted={s.kind === 'machine-room'} stats={statsByKind[s.kind]} onClick={() => setActive(s.kind)} />
+        ))}
+      </div>
+
+      {active === 'cold-storage' && (
+        <div className="mt-8 space-y-8">
+          {coldAreas ? (
+            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              {coldAreas.map((area) => <ZoneAreaCard key={area.id} area={area} />)}
+            </div>
+          ) : (
+            <div className="grid gap-5 xl:grid-cols-2">
+              {coldRooms.map((room) => <ColdRoomCard key={room.id} room={room} />)}
+            </div>
+          )}
+          <div>
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">Blast Freezer</h2>
+            <div className="mt-3 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              {blastAreas.map((area) => <ZoneAreaCard key={area.id} area={area} />)}
+            </div>
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">Anteroom</h2>
+            <div className="mt-3 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              {anteAreas.map((area) => <ZoneAreaCard key={area.id} area={area} />)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {active === 'dry-warehouse' && (
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {dryAreas.map((area) => <ZoneAreaCard key={area.id} area={area} />)}
+        </div>
+      )}
+
+      {active === 'chiller-room' && (
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {chillerAreas.map((area) => <ZoneAreaCard key={area.id} area={area} />)}
+        </div>
+      )}
+
+      {active === 'loading-area' && (
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {loadingAreas.map((area) => <ZoneAreaCard key={area.id} area={area} />)}
+        </div>
+      )}
+
+      {active === 'assets' && (
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {(assetsQuery.data ?? mockAssets).map((asset) => <AssetCard key={asset.assetCode} asset={asset} />)}
+        </div>
+      )}
+
+      {active === 'machine-room' && <MachineRoomPanel categories={machineRoomQuery.data?.equipmentCategories} />}
+    </section>
+  )
 }
-function DockDetail({ dock, pinged, onPing }: { dock: DockInfo; pinged: boolean; onPing: () => void }) { const isWaiting = dock.status === 'Waiting'; return <aside className="rounded-xl border border-slate-800 bg-slate-900 p-5 shadow-sm"><div className="flex items-center justify-between"><div><p className="text-xs font-semibold uppercase tracking-wide text-blue-400">Loading Dock {String(dock.id).padStart(2, '0')}</p><h2 className="mt-1 text-xl font-semibold text-white">{dock.status}</h2></div><Truck className="size-7 text-slate-400" /></div>{isWaiting && <div className="mt-5 rounded-lg border border-amber-700/70 bg-amber-950/50 p-4"><div className="flex gap-2 text-amber-200"><CircleAlert className="mt-0.5 size-4 shrink-0" /><p className="text-sm font-medium">Dock {dock.id} has been waiting {dock.waitMinutes} minutes with no checker assigned.</p></div><button onClick={onPing} className="mt-3 w-full rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-400"><BellRing className="mr-1.5 inline size-4" />{pinged ? 'Coordinator notified' : 'Ping coordinator'}</button></div>}<div className="mt-6 space-y-3"><Detail label="Truck / Plate" value={dock.truck ?? 'Not assigned'} /><Detail label="Customer" value={dock.customer ?? 'Not assigned'} /><Detail label="Checker" value={dock.checker ?? 'No checker assigned'} /><Detail label="Dock start" value={dock.startedAt ?? 'Waiting for coordinator'} /><Detail label="Pallet progress" value={dock.estimatedPallets ? `${dock.completedPallets ?? 0} / ${dock.estimatedPallets}` : '—'} /></div><div className="mt-6 border-t border-slate-800 pt-5"><p className="flex items-center gap-2 text-sm text-slate-400"><Clock3 className="size-4" />Live timing begins when the coordinator marks this truck as docked.</p>{dock.status === 'Completed' && <p className="mt-3 flex items-center gap-2 text-sm text-emerald-400"><CheckCircle2 className="size-4" />All pallet scans completed.</p>}</div></aside> }
-function Detail({ label, value }: { label: string; value: string }) { return <div className="flex items-start justify-between gap-3 text-sm"><span className="text-slate-400">{label}</span><span className="max-w-48 text-right font-medium text-slate-100">{value}</span></div> }
