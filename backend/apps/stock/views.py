@@ -1,6 +1,7 @@
 import re
 import uuid
 
+from django.db import models
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -10,11 +11,23 @@ from rest_framework.views import APIView
 
 from apps.core.models import Customer, Item
 from apps.stock.models import Batch, StockLedger, Tag
-from apps.stock.serializers import LedgerEntrySerializer, ReceiveLineResponseSerializer, ReceiveLineSerializer, TagScanSerializer, TagScanUpdateSerializer
+from apps.stock.serializers import LedgerEntrySerializer, ReceiveLineResponseSerializer, ReceiveLineSerializer, TagScanSerializer, TagScanUpdateSerializer, TagSearchSerializer, WithdrawRequestSerializer
 from apps.warehouse.models import Location, Room
 
 LEVEL_LETTERS = 'ABCDEFG'
 LOCATION_CODE_RE = re.compile(r'^RM(?P<room>\d+)-CO(?P<column>\d+)-L(?P<level>[A-Za-z])-D(?P<depth>\d+)$')
+
+
+def _write_ledger_entry(*, doc_type: str, document_no: str, tag: Tag, location: Location, customer: Customer, quantity, weight) -> StockLedger:
+    """quantity/weight are signed deltas (+received, -withdrawn). Running
+    balance is tracked per customer+item, matching how the Stock Ledger
+    report groups pallets."""
+    last_entry = StockLedger.objects.filter(customer=customer, tag__batch__item=tag.batch.item).order_by('-created_at').first()
+    running_balance = (last_entry.running_balance if last_entry else 0) + quantity
+    return StockLedger.objects.create(
+        doc_type=doc_type, document_no=document_no, tag=tag, location=location, customer=customer,
+        quantity=quantity, weight=weight, running_balance=running_balance,
+    )
 
 
 class StockLedgerListView(ListAPIView):
@@ -87,14 +100,58 @@ class ReceiveLineView(APIView):
             quantity=quantity, avg_weight=avg_weight, total_weight=quantity * avg_weight,
         )
 
-        last_entry = StockLedger.objects.filter(customer=customer, tag__batch__item=item).order_by('-created_at').first()
-        running_balance = (last_entry.running_balance if last_entry else 0) + quantity
-        StockLedger.objects.create(
-            doc_type='acceptance', document_no=f'RCV-{tag.tag_no}', tag=tag, location=location, customer=customer,
-            quantity=quantity, weight=quantity * avg_weight, running_balance=running_balance,
-        )
+        _write_ledger_entry(doc_type='acceptance', document_no=f'RCV-{tag.tag_no}', tag=tag, location=location, customer=customer, quantity=quantity, weight=quantity * avg_weight)
 
         return Response(ReceiveLineResponseSerializer(tag).data, status=status.HTTP_201_CREATED)
+
+
+class TagSearchView(ListAPIView):
+    """GET /api/stock/tags/?search=&room= — real in-storage inventory for
+    the Withdraw Stock search screen. FEFO by default (soonest expiration
+    first) so the earliest-expiring pallet is always what's offered first."""
+    serializer_class = TagSearchSerializer
+    queryset = Tag.objects.filter(status='in_storage', quantity__gt=0).select_related('batch__item', 'customer', 'location__room').order_by('batch__expiration_date')
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        search = self.request.query_params.get('search')
+        room = self.request.query_params.get('room')
+        if search:
+            qs = qs.filter(models.Q(batch__item__item_name__icontains=search) | models.Q(tag_no__icontains=search) | models.Q(batch__batch_no__icontains=search))
+        if room:
+            qs = qs.filter(location__room__room_number=room)
+        return qs
+
+
+class WithdrawView(APIView):
+    """POST /api/stock/withdraw/ — confirm a withdrawal from Withdraw Stock.
+
+    Reduces the Tag's quantity; if it hits zero the tag is marked withdrawn,
+    which frees its Location via the same signal chain Receiving/scan use.
+    Writes one StockLedger withdrawal entry (negative quantity/weight)."""
+
+    def post(self, request):
+        payload = WithdrawRequestSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+
+        tag = get_object_or_404(Tag.objects.select_related('batch__item', 'customer', 'location'), tag_no=data['tagNo'], status='in_storage')
+        quantity = data['quantity']
+        if quantity > tag.quantity:
+            return Response({'quantity': [f'Only {tag.quantity} available for {tag.tag_no}.']}, status=status.HTTP_400_BAD_REQUEST)
+
+        tag.quantity -= quantity
+        tag.total_weight = tag.quantity * tag.avg_weight
+        if tag.quantity <= 0:
+            tag.status = 'withdrawn'
+        tag.save()
+
+        _write_ledger_entry(
+            doc_type='withdrawal', document_no=f'OUT-{tag.tag_no}-{uuid.uuid4().hex[:6].upper()}', tag=tag,
+            location=tag.location, customer=tag.customer, quantity=-quantity, weight=-quantity * tag.avg_weight,
+        )
+
+        return Response(TagSearchSerializer(tag).data)
 
 
 class TagScanView(APIView):
@@ -142,17 +199,9 @@ class TagScanView(APIView):
         previous_location_id = previous_location.id if previous_location else None
         location_moved = previous_location_id != tag.location_id
         if quantity_delta != 0 or location_moved:
-            last_entry = StockLedger.objects.filter(customer=tag.customer, tag__batch__item=tag.batch.item).order_by('-created_at').first()
-            running_balance = (last_entry.running_balance if last_entry else 0) + quantity_delta
-            StockLedger.objects.create(
-                doc_type='adjustment',
-                document_no=f'SCAN-{tag.tag_no}-{int(tag.last_scanned_at.timestamp())}',
-                tag=tag,
-                location=tag.location,
-                customer=tag.customer,
-                quantity=quantity_delta,
-                weight=quantity_delta * tag.avg_weight,
-                running_balance=running_balance,
+            _write_ledger_entry(
+                doc_type='adjustment', document_no=f'SCAN-{tag.tag_no}-{int(tag.last_scanned_at.timestamp())}', tag=tag,
+                location=tag.location, customer=tag.customer, quantity=quantity_delta, weight=quantity_delta * tag.avg_weight,
             )
 
         return Response(TagScanSerializer(tag).data)

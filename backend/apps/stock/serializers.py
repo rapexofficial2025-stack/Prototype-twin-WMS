@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from apps.stock.models import StockLedger, Tag
@@ -30,6 +32,29 @@ class ReceiveLineResponseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tag
         fields = ['tagNo', 'itemName', 'batch', 'room', 'location', 'productionDate', 'expirationDate', 'quantity', 'avgWeight', 'totalWeight']
+
+
+class TagSearchSerializer(serializers.ModelSerializer):
+    """Feeds the Withdraw Stock search table — real in-storage inventory,
+    FEFO-sorted by the view."""
+    tagNo = serializers.CharField(source='tag_no', read_only=True)
+    itemName = serializers.CharField(source='batch.item.item_name', read_only=True)
+    batch = serializers.CharField(source='batch.batch_no', read_only=True)
+    customerName = serializers.CharField(source='customer.customer_name', read_only=True)
+    location = serializers.CharField(source='location.location_code', read_only=True)
+    roomNumber = serializers.IntegerField(source='location.room.room_number', read_only=True)
+    avgWeight = serializers.DecimalField(source='avg_weight', max_digits=10, decimal_places=2, read_only=True)
+    productionDate = serializers.DateField(source='batch.production_date', read_only=True)
+    expirationDate = serializers.DateField(source='batch.expiration_date', read_only=True)
+
+    class Meta:
+        model = Tag
+        fields = ['tagNo', 'itemName', 'batch', 'customerName', 'location', 'roomNumber', 'quantity', 'avgWeight', 'productionDate', 'expirationDate']
+
+
+class WithdrawRequestSerializer(serializers.Serializer):
+    tagNo = serializers.CharField(max_length=64)
+    quantity = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.01'))
 
 
 class TagScanSerializer(serializers.ModelSerializer):
